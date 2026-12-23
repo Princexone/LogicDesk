@@ -1,0 +1,1 @@
+Keep processing local. Validate file structure before replacing projects. Treat labels as plain text. Keep credentials outside tracked files. Check new dependencies and licences. Rebuild the source archive after changes.

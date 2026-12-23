@@ -1,0 +1,113 @@
+diff --git a/dist/app.js b/dist/app.js
+index b4c5592..900ee47 100644
+--- a/dist/app.js
++++ b/dist/app.js
+@@ -1,11 +1,10 @@
+-import {groups,pins,sink,memory,tick,count,run,validate} from './engine.js'
++import {groups,pins,sink,memory,tick,count,run,parseCircuit} from './engine.js'
+ import {decorate,shape} from './art.js'
+ const $=id=>document.getElementById(id)
+ function add(parent,tag,text,attrs={}){
+  const el=document.createElement(tag);el.textContent=text;Object.assign(el,attrs);parent.append(el);return el
+ }
+ const btn=(p,text,onclick)=>add(p,'button',text,{onclick})
+-const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+ const modal=$('modal'),body=$('content'),canvas=$('canvas'),info=$('info')
+ function show(title){$('heading').textContent=title;body.replaceChildren();if(!modal.open)modal.showModal()}
+ function read(accept,fn){
+@@ -95,7 +94,7 @@ let project=blank(),selected=null,pending=null,undo=[],redo=[],clip,scale=1,x=0,
+ try{
+  const raw=localStorage.getItem('circuit')
+  if(raw!==null){
+-  try{project=validate(JSON.parse(raw))}
++  try{project=parseCircuit(raw)}
+   catch{
+    localStorage.setItem('circuit.recovery',raw)
+    alert('Saved circuit unreadable. A recovery copy was kept in this browser.')
+@@ -223,7 +222,7 @@ function draw(){
+  const dot=(px,py,j)=>`<g data-pin="${j}" style="cursor:crosshair"><circle cx="${px}" cy="${py}" r="6" fill="var(--panel)" stroke="var(--accent)" stroke-width="2"/><circle cx="${px}" cy="${py}" r="13" fill="transparent"/></g>`
+  nodes+=`<g data-node="${n.id}" transform="translate(${n.x} ${n.y})" style="cursor:move" fill="var(--ink)" text-anchor="middle">
+  <rect x="-11" y="-20" width="132" height="92" rx="8" fill="transparent" stroke="${[selected,pending?.n.id].includes(n.id)?'var(--accent)':errors.has(n.id)?'var(--error)':'none'}" stroke-dasharray="${errors.has(n.id)?'4 3':'none'}"/>
+- <text x="55" y="-5" font-size="13">${esc(n.name.slice(0,15))}</text>
++ <text data-label x="55" y="-5" font-size="13"></text>
+  <g stroke="${c}" stroke-width="2" fill="var(--gate)">
+  ${n.src.map((_,j)=>'<path d="M0 '+pin(n,j)+'h42"/>').join('')}
+  ${sink(n)?'':'<path d="M67 30H110"/>'}
+@@ -234,6 +233,10 @@ function draw(){
+  }
+  canvas.innerHTML=`<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M0 0H25V25H0Z" stroke="var(--grid)" stroke-width="1" fill="none"/></pattern></defs>
+  <g transform="scale(${scale}) translate(${-x} ${-y})"><rect x="${x}" y="${y}" width="${canvas.clientWidth/scale}" height="${canvas.clientHeight/scale}" fill="url(#grid)"/>${wires+nodes}<g id="ghost" pointer-events="none"/></g>`
++ // Only simulator geometry goes through the SVG template. Labels stay text.
++ canvas.querySelectorAll('[data-node] > text[data-label]').forEach((el,i)=>{
++  el.textContent=parts[i].name.slice(0,15)
++ })
+  info.replaceChildren()
+  const select=add(info,'select','',{'ariaLabel':'Select component',onchange:e=>{chosen=pending=null;selected=+e.target.value;draw()}})
+  add(select,'option','Components',{value:0})
+diff --git a/dist/engine.js b/dist/engine.js
+index 3a1c3b6..ae2e2e5 100644
+--- a/dist/engine.js
++++ b/dist/engine.js
+@@ -46,11 +46,25 @@ export function gate(t,...args){
+  case 'Tri-State':case 'Buffer':case 'Bulb':return a
+  }
+ }
++// Version 1 stores one source per pin, at most four pins per part.
++const projectFields=['version','title','parts']
++const partFields=['id','t','name','x','y','v','src']
++function exactRecord(value,fields){
++ return value!==null && typeof value==='object' &&
++  Object.getPrototypeOf(value)===Object.prototype &&
++  Object.keys(value).length===fields.length &&
++  fields.every(key=>Object.hasOwn(value,key))
++}
++export function parseCircuit(raw){
++ // Limit UTF-16 code units before parsing, including whitespace.
++ if(typeof raw!=='string'||raw.length>262144)throw Error('Invalid circuit size')
++ return validate(JSON.parse(raw))
++}
+ export function validate(p){
+- if(!p||p.version!==1||typeof p.title!=='string'||p.title.length>60||!Array.isArray(p.parts)||p.parts.length>400)throw Error('Invalid project or over 400 parts')
++ if(!exactRecord(p,projectFields)||p.version!==1||typeof p.title!=='string'||p.title.length>60||!Array.isArray(p.parts)||p.parts.length>400)throw Error('Invalid project or over 400 parts')
+  const ids=new Map()
+  for(const n of p.parts){
+- if(!n||!types.includes(n.t)||!Number.isSafeInteger(n.id)||n.id<1||n.id>1e8||ids.has(n.id)||typeof n.name!=='string'||n.name.length>24||!(bit(n.v)||memory(n.t)&&n.v===null)||![n.x,n.y].every(x=>Number.isFinite(x)&&Math.abs(x)<=10000)||!Array.isArray(n.src)||n.src.length!==count(n.t))throw Error('Invalid component')
++ if(!exactRecord(n,partFields)||!types.includes(n.t)||!Number.isSafeInteger(n.id)||n.id<1||n.id>1e8||ids.has(n.id)||typeof n.name!=='string'||n.name.length>24||!(bit(n.v)||memory(n.t)&&n.v===null)||![n.x,n.y].every(x=>Number.isFinite(x)&&Math.abs(x)<=10000)||!Array.isArray(n.src)||n.src.length!==count(n.t))throw Error('Invalid component')
+  ids.set(n.id,n)
+  }
+  for(const n of p.parts)for(const i of n.src)if(i!==null&&(!ids.has(i)||sink(ids.get(i))))throw Error('Invalid wire')
+diff --git a/test.mjs b/test.mjs
+index 9782165..7c1d05c 100644
+--- a/test.mjs
++++ b/test.mjs
+@@ -249,3 +249,30 @@ test('MUX floating selector stays unknown',()=>{
+  const p=build([['High'],['Low'],['Tri-State',1,2],['MUX',1,2,3],['Output',4]])
+  assert.equal(run(p).values.get(5),undefined)
+ })
++
++import {parseCircuit} from './dist/engine.js'
++const saved=()=>({version:1,title:'Lab',parts:build([['Input'],['Output',1]])})
++for(const field of ['extra','constructor','prototype','__proto__']){
++ for(const target of ['project','part'])test('strict '+target+' fields: '+field,()=>{
++  const p=saved()
++  Object.defineProperty(target==='project'?p:p.parts[0],field,{value:0,enumerable:true})
++  assert.throws(()=>parseCircuit(JSON.stringify(p)),/Invalid/)
++ })
++}
++test('limit before parsing',()=>assert.throws(()=>parseCircuit(' '.repeat(262145)),/size/))
++test('valid literal label round trip',()=>{
++ const p=saved()
++ p.parts[0].name='A < B & "C"'
++ assert.deepEqual(parseCircuit(JSON.stringify(p)),p)
++})
++test('maximum four-pin board reloads',()=>{
++ const parts=build([['High'],...Array.from({length:399},()=>['Digit',1,1,1,1])])
++ const p=parseCircuit(JSON.stringify({...saved(),parts}))
++ assert.equal(run(p.parts).values.get(400),'F')
++})
++test('400-node ring returns an issue',()=>{
++ const parts=build(Array.from({length:400},(_,i)=>['NOT',(i+1)%400+1]))
++ const r=run(parseCircuit(JSON.stringify({...saved(),parts})).parts)
++ assert.equal(r.values.size,400)
++ assert.ok([...r.errors.values()].some(v=>v.includes('Feedback loop')))
++})
