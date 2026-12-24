@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the project root. Serve only the generated temporary directory..
+# Run from the project root. Serve only the generated temporary directory...
 set -eu
 target=$(mktemp -d)
 cp -R dist "$target/"
