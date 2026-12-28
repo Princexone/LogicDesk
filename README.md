@@ -1,5 +1,5 @@
 
-# Logic Desk.
+# Logic Desk
 
 A free, browser-based digital logic simulator built by Prince Kumar to make studying and practicing logic gates more interactive.
 
